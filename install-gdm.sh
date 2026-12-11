@@ -15,7 +15,7 @@ set -eu
 UUID=fingerprint-animation@tecix
 SRC="$(cd "$(dirname "$0")" && pwd)/$UUID"
 DEST=/usr/share/gnome-shell/extensions/$UUID
-FILES="metadata.json extension.js glyph.js stylesheet.css"
+FILES="metadata.json extension.js glyph.js lockScreenHint.js stylesheet.css"
 SCHEMA=schemas/org.gnome.shell.extensions.fingerprint-animation.gschema.xml
 
 # Debian/Ubuntu: gdm3 compiles /usr/share/gdm/dconf/* on start.

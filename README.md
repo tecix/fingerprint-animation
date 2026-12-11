@@ -87,6 +87,10 @@ Open the extension's preferences (Extensions app, or
   [Blur my Shell](https://github.com/aunetx/blur-my-shell) is running, so the HUD
   matches the rest of your blurred Shell; *Always* or *Never* override it.
 - **Strength** and **Brightness** of the blur (defaults match Blur my Shell's).
+- **Show fingerprint hint** (GNOME Shell 51 only, off by default): show the HUD
+  on your session's unlock prompt while its fingerprint service is waiting for
+  a finger. It takes the place of GNOME's fingerprint hint, not password or
+  other authentication messages. It does not apply to the login screen.
 
 Blur my Shell can't blur other extensions' popups, so the HUD does its own blur with
 GNOME Shell's blur effect and rounded corners. The blur is never used on the lock or
@@ -118,11 +122,15 @@ and disappears instantly on a match, leaving the screen to GDM's own login trans
 It also waits 350 ms after a touch before showing "Reading": most readers match
 sooner, and then the HUD never appears on the login screen at all.
 
-If a reader doesn't report `finger-needed` / `finger-present` at all, the HUD falls
-back to the `VerifyFingerSelected` signal to show that a prompt is waiting.
+If a reader doesn't report `finger-needed`, the HUD can use the
+`VerifyFingerSelected` signal to show that a prompt is waiting.
 
-The lock and login screens keep the reader listening the whole time they're up, so
-there the HUD only appears once a finger actually touches the sensor.
+On the lock and login screens, the HUD only appears once a finger touches the
+sensor by default. The optional unlock hint uses `finger-needed` when available.
+It can also use `VerifyFingerSelected` during the current unlock prompt if Shell
+identifies a background fingerprint mechanism. If neither signal confirms a wait,
+GNOME's fingerprint hint and indicator return after a 600 ms startup grace period.
+This only changes what is drawn, not when or how GNOME authenticates.
 
 ## Security and privacy
 
@@ -138,9 +146,9 @@ there the HUD only appears once a finger actually touches the sensor.
   or cover the password field in a way that intercepts input.
 - **Lock screen.** It runs in the `unlock-dialog` session mode only to draw the
   animation while you unlock. It adds no controls there and shows nothing beyond the
-  reader's state.
-- **No network, no files, no logging.** Its only settings are the blur options; the
-  accent colour comes from the Shell theme.
+  reader's state. The optional replacement is visual only: GNOME still handles
+  and announces its authentication messages.
+- **No network, no files, no logging.** The accent colour comes from the Shell theme.
 - **Blur.** The blurred background is a live copy of the screen behind the HUD,
   drawn inside the HUD only. It is turned off on the lock and login screens, so it can
   never show the desktop there.
@@ -158,6 +166,7 @@ glib-compile-schemas fingerprint-animation@tecix/schemas   # once, for a source 
 gjs -m tools/preview.js out.png   # render the glyph states to a PNG (no Shell reload needed)
 gjs -m tools/icon.js assets       # regenerate the icon (PNG + SVG)
 tools/pack.sh                     # build dist/fingerprint-animation@tecix.shell-extension.zip
+gjs -m tools/test-lock-screen-hint.js  # no running Shell needed; uses the compiled schema
 ```
 
 On Wayland, GNOME Shell only reloads extension code after logging out and back in.
@@ -174,7 +183,8 @@ Then trigger a prompt with `fprintd-verify`.
 | `fingerprint-animation@tecix/extension.js` | fprintd watcher, HUD actor and state machine |
 | `fingerprint-animation@tecix/glyph.js` | Cairo drawing of the animated fingerprint (no Shell imports) |
 | `fingerprint-animation@tecix/stylesheet.css` | HUD styling |
-| `fingerprint-animation@tecix/prefs.js` | Preferences window (background blur) |
+| `fingerprint-animation@tecix/lockScreenHint.js` | Optional GNOME 51 unlock hint and native hint restoration |
+| `fingerprint-animation@tecix/prefs.js` | Preferences window |
 | `fingerprint-animation@tecix/schemas/` | Settings schema |
 | `install-gdm.sh` | Optional login-screen install |
 | `assets/` | Icon (PNG/SVG) and thumbnail |

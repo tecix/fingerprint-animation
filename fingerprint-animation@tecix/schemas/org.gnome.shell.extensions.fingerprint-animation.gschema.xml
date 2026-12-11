@@ -2,6 +2,11 @@
 <schemalist>
   <schema id="org.gnome.shell.extensions.fingerprint-animation"
           path="/org/gnome/shell/extensions/fingerprint-animation/">
+    <key name="lock-screen-hint" type="b">
+      <default>false</default>
+      <summary>Show the fingerprint hint on the unlock prompt</summary>
+      <description>Replace the native fingerprint hint while the session unlock prompt is waiting for a finger. Only supported on GNOME Shell 51.</description>
+    </key>
     <key name="blur-mode" type="s">
       <choices>
         <choice value="auto"/>

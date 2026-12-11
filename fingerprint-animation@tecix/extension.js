@@ -15,12 +15,15 @@ import Graphene from 'gi://Graphene';
 import Shell from 'gi://Shell';
 import St from 'gi://St';
 
+import * as AuthPrompt from 'resource:///org/gnome/shell/gdm/authPrompt.js';
+import * as Config from 'resource:///org/gnome/shell/misc/config.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as Layout from 'resource:///org/gnome/shell/ui/layout.js';
 import {ExtensionState} from 'resource:///org/gnome/shell/misc/extensionUtils.js';
 import {Extension, gettext as _} from 'resource:///org/gnome/shell/extensions/extension.js';
 
 import {drawGlyph, easeOutCubic, easeOutQuad, mix} from './glyph.js';
+import {LockScreenHint, supportsLockScreenHint} from './lockScreenHint.js';
 
 const FPRINT_BUS_NAME = 'net.reactivated.Fprint';
 const FPRINT_DEVICE_IFACE = 'net.reactivated.Fprint.Device';
@@ -101,6 +104,16 @@ class FprintWatcher {
                 null, FPRINT_DEVICE_IFACE, Gio.DBusSignalFlags.NONE,
                 (_c, _s, path, _i, _sig, params) => this._onPropertiesChanged(path, params)),
         ];
+        if (callbacks.readerLost) {
+            this._ids.push(this._bus.signal_subscribe(
+                'org.freedesktop.DBus', 'org.freedesktop.DBus', 'NameOwnerChanged',
+                '/org/freedesktop/DBus', FPRINT_BUS_NAME, Gio.DBusSignalFlags.NONE,
+                (_c, _s, _p, _i, _sig, params) => {
+                    const [, oldOwner] = params.deep_unpack();
+                    if (oldOwner)
+                        callbacks.readerLost();
+                }));
+        }
     }
 
     _onDeviceSignal(path, signal, params) {
@@ -108,26 +121,33 @@ class FprintWatcher {
             if (params.get_type_string() !== '(sb)')
                 return;
             const [result, done] = params.deep_unpack();
-            this._cb.verifyStatus(result, done);
-        } else if (signal === 'VerifyFingerSelected') {
-            this._cb.verifyStarted();
+            this._cb.verifyStatus(result, done, path);
+        } else if (signal === 'VerifyFingerSelected' && params.get_type_string() === '(s)') {
+            this._cb.verifyStarted(path);
         }
     }
 
     _onPropertiesChanged(path, params) {
         if (params.get_type_string() !== '(sa{sv}as)')
             return;
-        const [, changed] = params.deep_unpack();
+        const [, changed, invalidated] = params.deep_unpack();
         const flag = name => {
             const v = changed[name];
             return v?.get_type_string() === 'b' ? v.get_boolean() : null;
         };
         const needed = flag('finger-needed');
-        if (needed !== null)
-            this._cb.fingerNeeded(needed);
         const present = flag('finger-present');
-        if (present !== null)
-            this._cb.fingerPresent(present);
+        // A touch and the end of the wait can arrive in one D-Bus update.
+        // Let the HUD move into reading before changing the waiting hint.
+        const touchingFirst = present === true && needed !== true;
+        if (touchingFirst)
+            this._cb.fingerPresent(present, path);
+        if (needed !== null)
+            this._cb.fingerNeeded(needed, path);
+        else if (invalidated.includes('finger-needed'))
+            this._cb.fingerNeededInvalidated?.(path);
+        if (present !== null && !touchingFirst)
+            this._cb.fingerPresent(present, path);
     }
 
     destroy() {
@@ -300,6 +320,15 @@ class BlurredBackdrop extends Clutter.Actor {
     }
 });
 
+// Suppress paint only: leave Shell's layout, label text/opacity, message
+// notifications and accessibility semantics intact.
+const HideNativeHint = GObject.registerClass(
+class HideNativeHint extends Clutter.Effect {
+    vfunc_paint(_node, _paintContext, _flags) {
+        // Not chaining skips this actor's paint, without changing its state.
+    }
+});
+
 const FingerprintHud = GObject.registerClass(
 class FingerprintHud extends Clutter.Actor {
     _init(settings) {
@@ -370,6 +399,7 @@ class FingerprintHud extends Clutter.Actor {
                     this._updateBlur();
             }, this);
         Main.sessionMode.connectObject('updated', () => this._updateBlur(), this);
+        Main.screenShield?.connectObject('locked-changed', () => this._updateBlur(), this);
 
         this._state = State.HIDDEN;
         this._stateStart = 0;
@@ -406,7 +436,9 @@ class FingerprintHud extends Clutter.Actor {
     _wantsBlur() {
         // Never on the lock or login screen: the backdrop is a copy of the
         // desktop, which must stay hidden there.
-        if (this._blurFailed || Main.sessionMode.isLocked || Main.sessionMode.isGreeter)
+        // The shield can still be locked after Shell has popped the session mode.
+        if (this._blurFailed || Main.sessionMode.isLocked || Main.sessionMode.isGreeter ||
+            Main.screenShield?.locked)
             return false;
         switch (this._settings.get_string('blur-mode')) {
         case 'on':
@@ -576,9 +608,23 @@ class FingerprintHud extends Clutter.Actor {
         this._scheduleResolve(holdS, finished);
     }
 
+    showUnlockWaiting() {
+        if (this._fingerPresent || this._isBusy() || this._state === State.SCANNING)
+            return false;
+        if (this._state !== State.WAITING)
+            this._setState(State.WAITING);
+        return true;
+    }
+
+    hideUnlockWaiting() {
+        if (this._state === State.WAITING)
+            this._hide(true);
+    }
+
     _enterIdleOrWaiting() {
-        // The lock and login screens keep the reader listening the whole time
-        // they are up, so there only show the HUD once a finger touches it.
+        if (Main.sessionMode.isLocked && !this._fingerPresent && this.lockScreenHint?.refresh())
+            return;
+        // Otherwise the lock and login screens show the HUD only on touch.
         const alwaysListening = Main.sessionMode.isLocked || Main.sessionMode.isGreeter;
         if (alwaysListening && !this._fingerPresent)
             this._hide();
@@ -818,6 +864,7 @@ class FingerprintHud extends Clutter.Actor {
         this._settings = null;
         Main.extensionManager.disconnectObject(this);
         Main.sessionMode.disconnectObject(this);
+        Main.screenShield?.disconnectObject(this);
     }
 });
 
@@ -826,11 +873,44 @@ export default class FingerprintAnimationExtension extends Extension {
         this._settings = this.getSettings();
         this._hud = new FingerprintHud(this._settings);
         Main.uiGroup.add_child(this._hud);
+        if (supportsLockScreenHint(Config.PACKAGE_VERSION) && AuthPrompt.AuthPromptStatus &&
+            Main.screenShield && !Main.sessionMode.isGreeter) {
+            this._lockScreenHint = new LockScreenHint({
+                sessionMode: Main.sessionMode,
+                screenShield: Main.screenShield,
+                settings: this._settings,
+                show: () => this._hud.showUnlockWaiting(),
+                hide: () => this._hud.hideUnlockWaiting(),
+                mask: actor => {
+                    const effect = new HideNativeHint();
+                    actor.add_effect(effect);
+                    return () => actor.remove_effect(effect);
+                },
+                shellGettext: text => GLib.dgettext(Config.GETTEXT_PACKAGE, text),
+                status: AuthPrompt.AuthPromptStatus,
+            });
+            this._hud.lockScreenHint = this._lockScreenHint;
+        }
         this._watcher = new FprintWatcher({
-            verifyStarted: () => this._hud.verifyStarted(),
-            fingerNeeded: v => this._hud.fingerNeeded(v),
-            fingerPresent: v => this._hud.fingerPresent(v),
-            verifyStatus: (r, d) => this._hud.verifyStatus(r, d),
+            verifyStarted: path => {
+                this._lockScreenHint?.verifyStarted(path);
+                this._hud.verifyStarted();
+            },
+            fingerNeeded: (needed, path) => {
+                this._hud.fingerNeeded(needed);
+                this._lockScreenHint?.fingerNeeded(path, needed);
+            },
+            fingerNeededInvalidated: path => this._lockScreenHint?.fingerNeededInvalidated(path),
+            fingerPresent: (present, path) => {
+                this._hud.fingerPresent(present);
+                if (present)
+                    this._lockScreenHint?.stop(path);
+            },
+            verifyStatus: (result, done, path) => {
+                this._lockScreenHint?.verifyStatus(path, result, done);
+                this._hud.verifyStatus(result, done);
+            },
+            readerLost: this._lockScreenHint ? () => this._lockScreenHint.readerLost() : null,
         });
     }
 
@@ -840,6 +920,8 @@ export default class FingerprintAnimationExtension extends Extension {
         // unlocking or logging in with a fingerprint.
         this._watcher?.destroy();
         this._watcher = null;
+        this._lockScreenHint?.destroy();
+        this._lockScreenHint = null;
         this._hud?.destroy();
         this._hud = null;
         this._settings = null;

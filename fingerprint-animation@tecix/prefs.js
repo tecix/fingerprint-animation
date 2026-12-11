@@ -4,6 +4,9 @@ import Gio from 'gi://Gio';
 import Gtk from 'gi://Gtk';
 
 import {ExtensionPreferences, gettext as _} from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
+import {PACKAGE_VERSION} from 'resource:///org/gnome/Shell/Extensions/js/misc/config.js';
+
+import {supportsLockScreenHint} from './lockScreenHint.js';
 
 const BLUR_MODES = ['auto', 'on', 'off'];
 
@@ -51,5 +54,16 @@ export default class FingerprintAnimationPreferences extends ExtensionPreference
         brightness.digits = 2;
         settings.bind('blur-brightness', brightness, 'value', Gio.SettingsBindFlags.DEFAULT);
         group.add(brightness);
+
+        if (supportsLockScreenHint(PACKAGE_VERSION)) {
+            const lock = new Adw.PreferencesGroup({title: _('Lock screen')});
+            const hint = new Adw.SwitchRow({
+                title: _('Show fingerprint hint'),
+                subtitle: _('Replace the system fingerprint hint while the unlock prompt is waiting for a finger.'),
+            });
+            settings.bind('lock-screen-hint', hint, 'active', Gio.SettingsBindFlags.DEFAULT);
+            lock.add(hint);
+            page.add(lock);
+        }
     }
 }

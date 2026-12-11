@@ -9,6 +9,7 @@ cp LICENSE "$UUID/LICENSE"
 trap 'rm -f "$UUID/LICENSE"' EXIT
 gnome-extensions pack "$UUID" \
     --extra-source=glyph.js \
+    --extra-source=lockScreenHint.js \
     --extra-source=LICENSE \
     --out-dir=dist --force
 echo "Built dist/$UUID.shell-extension.zip:"
