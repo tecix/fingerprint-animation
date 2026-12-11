@@ -50,7 +50,11 @@ const RESULT_SWEEP_S = 0.3;
 const RESULT_FADE_S = 0.2;
 // When the check mark / cross starts drawing.
 const MARK_DELAY_S = 0.18;
+const MARK_DRAW_S = 0.45;
 const FAILURE_MARK_DELAY_S = 0.4;
+const FAILURE_MARK_DRAW_S = 0.35;
+const RETRY_FADE_S = 0.6;
+const SHAKE_S = 0.55;
 // After the reader stops listening, wait this long for a result before hiding.
 const STOP_GRACE_MS = 400;
 // ... or this long once a finger touched it: readers that match on the
@@ -233,16 +237,15 @@ class BackdropLayer extends Clutter.Actor {
         if (this._offset[0] === x && this._offset[1] === y)
             return;
         this._offset = [x, y];
-        this.queue_relayout();
+        // A moving HUD only changes the sample origin, not the clone's size.
+        this._clone.set_translation(-x, -y, 0);
     }
 
     vfunc_allocate(box) {
         this.set_allocation(box);
         const source = Main.uiGroup;
-        const [sx, sy] = source.get_position();
+        const [x, y] = source.get_position();
         const [sw, sh] = source.get_size();
-        const x = sx - this._offset[0];
-        const y = sy - this._offset[1];
         this._clone.allocate(new Clutter.ActorBox({x1: x, y1: y, x2: x + sw, y2: y + sh}));
     }
 });
@@ -258,7 +261,8 @@ const BlurredBackdrop = GObject.registerClass(
 class BlurredBackdrop extends Clutter.Actor {
     _init(radius, brightness) {
         super._init({x_expand: true, y_expand: true, clip_to_allocation: true});
-        this.cornerRadius = 0;
+        this._cornerRadius = 0;
+        this._maskSize = null;
         const MaskEffect = cornerMaskEffect();
         this._mask = new MaskEffect();
         this.add_effect(this._mask);
@@ -272,6 +276,14 @@ class BlurredBackdrop extends Clutter.Actor {
     setBlur(radius, brightness) {
         this._blur.radius = radius;
         this._blur.brightness = brightness;
+    }
+
+    setCornerRadius(radius) {
+        if (this._cornerRadius === radius)
+            return;
+        this._cornerRadius = radius;
+        if (this._maskSize)
+            this._mask.setGeometry(...this._maskSize, radius);
     }
 
     // Take the size of the HUD box, not of the (screen-sized) clone.
@@ -288,12 +300,17 @@ class BlurredBackdrop extends Clutter.Actor {
         const width = box.get_width();
         const height = box.get_height();
         this._layer.allocate(new Clutter.ActorBox({x2: width, y2: height}));
-        this._mask.setGeometry(width, height, this.cornerRadius);
+        if (!this._maskSize || this._maskSize[0] !== width || this._maskSize[1] !== height) {
+            this._maskSize = [width, height];
+            this._mask.setGeometry(width, height, this._cornerRadius);
+        }
+        this.track();
     }
 
-    // Keep the clone aligned with the screen behind the HUD (called every
-    // frame while the HUD is up; the HUD moves when it shakes).
+    // Allocation, scale and shake can move the origin; a glyph repaint can't.
     track() {
+        if (!this.has_allocation())
+            return;
         const [x, y] = this.get_transformed_position();
         if (Number.isFinite(x) && Number.isFinite(y))
             this._layer.setOffset(Math.round(x), Math.round(y));
@@ -331,6 +348,7 @@ class FingerprintHud extends Clutter.Actor {
             this._box.vertical = true;
         this._frame.add_child(this._box);
         this._backdrop = null;
+        this._box.connectObject('style-changed', () => this._syncCornerRadius(), this);
 
         this._area = new St.DrawingArea({
             style_class: 'fp-hud-glyph',
@@ -357,7 +375,10 @@ class FingerprintHud extends Clutter.Actor {
 
         // The theme context re-emits 'changed' when the accent colour changes.
         this._themeContext = St.ThemeContext.get_for_stage(global.stage);
-        this._themeContext.connectObject('changed', () => this._updateAccent(), this);
+        this._themeContext.connectObject('changed', () => {
+            this._updateAccent();
+            this._updateBlur();
+        }, this);
         this._accent = DEFAULT_ACCENT;
         this._updateAccent();
 
@@ -397,8 +418,12 @@ class FingerprintHud extends Clutter.Actor {
         if (typeof this._themeContext.get_accent_color !== 'function')
             return;
         const [color] = this._themeContext.get_accent_color();
-        this._accent = [color.red / 255, color.green / 255, color.blue / 255, 1];
-        this._area.queue_repaint();
+        const accent = [color.red / 255, color.green / 255, color.blue / 255, 1];
+        if (accent.every((value, i) => value === this._accent[i]))
+            return;
+        this._accent = accent;
+        if (this.visible && this._state !== State.HIDDEN)
+            this._area.queue_repaint();
     }
 
     // --- background blur ------------------------------------------------
@@ -420,9 +445,9 @@ class FingerprintHud extends Clutter.Actor {
     }
 
     _updateBlur() {
-        const radius = this._settings.get_int('blur-radius');
-        const brightness = this._settings.get_double('blur-brightness');
         if (this._wantsBlur()) {
+            const radius = this._settings.get_int('blur-radius') * this._themeContext.scale_factor;
+            const brightness = this._settings.get_double('blur-brightness');
             if (!this._backdrop) {
                 try {
                     if (!cornerMaskEffect())
@@ -434,12 +459,16 @@ class FingerprintHud extends Clutter.Actor {
                     this._blurFailed = true;
                     return;
                 }
-                this._frame.insert_child_below(this._backdrop, this._box);
+                const backdrop = this._backdrop;
+                const track = () => backdrop.track();
+                this._frame.connectObject('notify::scale-x', track,
+                    'notify::scale-y', track, 'notify::translation-x', track, backdrop);
+                this._frame.insert_child_below(backdrop, this._box);
                 this._box.add_style_class_name('fp-hud-blurred');
+                this._syncCornerRadius();
+            } else {
+                this._backdrop.setBlur(radius, brightness);
             }
-            const scale = this._themeContext.scale_factor;
-            this._backdrop.setBlur(radius * scale, brightness);
-            this._syncCornerRadius();
         } else if (this._backdrop) {
             this._backdrop.destroy();
             this._backdrop = null;
@@ -450,9 +479,8 @@ class FingerprintHud extends Clutter.Actor {
     _syncCornerRadius() {
         if (!this._backdrop || !this._box.get_stage())
             return;
-        this._backdrop.cornerRadius = this._box.get_theme_node()
-            .get_border_radius(St.Corner.TOPLEFT);
-        this._backdrop.queue_relayout();
+        this._backdrop.setCornerRadius(this._box.get_theme_node()
+            .get_border_radius(St.Corner.TOPLEFT));
     }
 
     // --- fprintd events -------------------------------------------------
@@ -602,35 +630,43 @@ class FingerprintHud extends Clutter.Actor {
 
     _setState(state, message = null) {
         const ongoing = state === State.WAITING || state === State.SCANNING;
-        if (!ongoing || state !== this._state) {
-            // Results carry on from the fill the scan reached.
-            if (ongoing || this._state === State.HIDDEN || this._state === State.WAITING)
-                this._fill = 0;
-            this._stateStart = GLib.get_monotonic_time();
-        }
-        if (ongoing)
+        if (ongoing) {
             this._clearResolveTimeout();
+            if (state === this._state)
+                return;
+        }
+
+        const wasHidden = this._state === State.HIDDEN;
+        // Results carry on from the fill the scan reached.
+        if (ongoing || wasHidden || this._state === State.WAITING)
+            this._fill = 0;
+        this._stateStart = GLib.get_monotonic_time();
         this._state = state;
 
         this._label.text = message ?? {
             [State.WAITING]: _('Touch the fingerprint sensor'),
             [State.SCANNING]: _('Reading fingerprint…'),
         }[state] ?? '';
-        this._show();
+        this._frame.translation_x = 0;
+        this._show(wasHidden);
         this._area.queue_repaint();
+        if (!this._static() && !this._timeline.is_playing())
+            this._timeline.start();
     }
 
-    _show() {
+    _show(animate) {
         if (!this.visible) {
             this.visible = true;
             this._frame.opacity = 0;
             this._frame.set_scale(0.86, 0.86);
-            if (!this._static())
-                this._timeline.start();
             this._syncCornerRadius();
         }
         const parent = this.get_parent();
-        parent?.set_child_above_sibling(this, null);
+        if (parent && parent.get_last_child() !== this)
+            parent.set_child_above_sibling(this, null);
+        if (!animate)
+            return;
+
         this._frame.remove_transition('opacity');
         const duration = this._static() ? 0 : FADE_IN_MS;
         // Opacity gets its own easing: EASE_OUT_BACK overshoots past 255,
@@ -656,14 +692,17 @@ class FingerprintHud extends Clutter.Actor {
             return;
         this._frozen = this._params(); // keep the last look while fading out
         this._state = State.HIDDEN;
+        const wasAnimating = this._timeline.is_playing();
+        this._timeline.stop();
         if (immediately) {
             this._frame.remove_all_transitions();
             this._frame.opacity = 0;
             this.visible = false;
-            this._timeline.stop();
             this._frame.translation_x = 0;
             return;
         }
+        if (wasAnimating)
+            this._area.queue_repaint();
         this._frame.ease({
             opacity: 0,
             scale_x: 0.92,
@@ -673,7 +712,6 @@ class FingerprintHud extends Clutter.Actor {
             onStopped: isFinished => {
                 if (isFinished && this._state === State.HIDDEN) {
                     this.visible = false;
-                    this._timeline.stop();
                     this._frame.translation_x = 0;
                 }
             },
@@ -708,18 +746,33 @@ class FingerprintHud extends Clutter.Actor {
     }
 
     _onFrame() {
-        // Shake on failure / retry.
         const t = this._elapsed();
-        let dx = 0;
-        if (this._state === State.FAILURE || this._state === State.RETRY) {
-            const dur = 0.55;
-            const amp = this._state === State.FAILURE ? 12 : 6;
-            if (t < dur)
-                dx = amp * Math.sin(t * Math.PI * 2 * 6) * (1 - t / dur);
+        let settlesAt = Infinity;
+        switch (this._state) {
+        case State.SUCCESS:
+            settlesAt = MARK_DELAY_S + MARK_DRAW_S;
+            break;
+        case State.FAILURE:
+            settlesAt = FAILURE_MARK_DELAY_S + FAILURE_MARK_DRAW_S;
+            break;
+        case State.RETRY:
+            settlesAt = RETRY_FADE_S;
+            break;
         }
-        this._frame.translation_x = dx * this._themeContext.scale_factor;
-        this._backdrop?.track();
+
+        // Shake on failure / retry, then restore the original position.
+        if (this._state === State.FAILURE || this._state === State.RETRY) {
+            const amp = this._state === State.FAILURE ? 12 : 6;
+            const dx = t < SHAKE_S
+                ? amp * Math.sin(t * Math.PI * 2 * 6) * (1 - t / SHAKE_S)
+                : 0;
+            this._frame.translation_x = dx * this._themeContext.scale_factor;
+        }
+        // Queue the completed glyph too, then leave it on the drawing area's
+        // surface during the rest of the result hold. Waiting and reading loop.
         this._area.queue_repaint();
+        if (t >= settlesAt)
+            this._timeline.stop();
     }
 
     _params() {
@@ -774,7 +827,7 @@ class FingerprintHud extends Clutter.Actor {
             sweep(this._fill);
             const k = Math.max(0, t - MARK_DELAY_S);
             p.ridgeAlpha = 1 - 0.85 * easeOutCubic(k / 0.3);
-            p.check = t < MARK_DELAY_S ? -1 : k / 0.45;
+            p.check = t < MARK_DELAY_S ? -1 : k / MARK_DRAW_S;
             break;
         }
         case State.FAILURE: {
@@ -784,12 +837,12 @@ class FingerprintHud extends Clutter.Actor {
             sweep(this._fill);
             const k = t - FAILURE_MARK_DELAY_S;
             p.ridgeAlpha = k < 0 ? 1 : 1 - 0.8 * easeOutCubic(k / 0.25);
-            p.cross = k < 0 ? -1 : k / 0.35;
+            p.cross = k < 0 ? -1 : k / FAILURE_MARK_DRAW_S;
             break;
         }
         case State.RETRY:
             p.lit = mix(accent, AMBER, easeOutCubic(t / RESULT_FADE_S));
-            p.fill = this._fill * (1 - easeOutCubic(t / 0.6));
+            p.fill = this._fill * (1 - easeOutCubic(t / RETRY_FADE_S));
             break;
         }
         return p;
