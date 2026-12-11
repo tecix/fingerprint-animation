@@ -8,6 +8,21 @@
   spacing: 12px;
 }
 
+/* Keep the native OSD palette and border in a compact circular surface. */
+.fp-hud-gnome.osd-window {
+  min-width: 64px;
+  min-height: 64px;
+  padding: 18px;
+  border-radius: 999px;
+  margin: 0; /* the frame already sets the screen offset */
+}
+
+/* Light colours for a dark OSD; states are also distinguished by icon. */
+.fp-hud-symbol-colors .fp-hud-symbol-scanning { color: #99c1f1; }
+.fp-hud-symbol-colors .fp-hud-symbol-success { color: #8ff0a4; }
+.fp-hud-symbol-colors .fp-hud-symbol-failure { color: #ff938c; }
+.fp-hud-symbol-colors .fp-hud-symbol-retry { color: #f8e45c; }
+
 .fp-hud-frame {
   margin-bottom: 72px;
 }

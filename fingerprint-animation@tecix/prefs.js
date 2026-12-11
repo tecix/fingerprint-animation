@@ -5,6 +5,7 @@ import Gtk from 'gi://Gtk';
 
 import {ExtensionPreferences, gettext as _} from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
 
+const HUD_APPEARANCES = ['classic', 'gnome'];
 const BLUR_MODES = ['auto', 'on', 'off'];
 
 export default class FingerprintAnimationPreferences extends ExtensionPreferences {
@@ -16,9 +17,18 @@ export default class FingerprintAnimationPreferences extends ExtensionPreference
         const page = new Adw.PreferencesPage({icon_name: 'preferences-system-symbolic'});
         window.add(page);
 
+        const appearanceGroup = new Adw.PreferencesGroup();
+        const appearance = new Adw.ComboRow({
+            title: _('HUD appearance'),
+            subtitle: _('Choose the visual style of the fingerprint indicator.'),
+            model: Gtk.StringList.new([_('Classic'), _('GNOME')]),
+        });
+        appearanceGroup.add(appearance);
+        page.add(appearanceGroup);
+
         const group = new Adw.PreferencesGroup({
             title: _('Background blur'),
-            description: _('Blur what is behind the HUD, like Blur my Shell does for the rest of the Shell. Never used on the lock or login screen.'),
+            description: _('Blur what is behind the HUD, like Blur my Shell does for the rest of the Shell. Only used with Classic appearance, never on the lock or login screen.'),
         });
         page.add(group);
 
@@ -51,5 +61,15 @@ export default class FingerprintAnimationPreferences extends ExtensionPreference
         brightness.digits = 2;
         settings.bind('blur-brightness', brightness, 'value', Gio.SettingsBindFlags.DEFAULT);
         group.add(brightness);
+
+        const syncAppearance = () => {
+            appearance.selected = HUD_APPEARANCES.indexOf(settings.get_string('hud-appearance'));
+            group.sensitive = appearance.selected === 0;
+        };
+        syncAppearance();
+        settings.connect('changed::hud-appearance', syncAppearance);
+        appearance.connect('notify::selected', () => {
+            settings.set_string('hud-appearance', HUD_APPEARANCES[appearance.selected] ?? 'classic');
+        });
     }
 }

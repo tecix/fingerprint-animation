@@ -2,6 +2,15 @@
 <schemalist>
   <schema id="org.gnome.shell.extensions.fingerprint-animation"
           path="/org/gnome/shell/extensions/fingerprint-animation/">
+    <key name="hud-appearance" type="s">
+      <choices>
+        <choice value="classic"/>
+        <choice value="gnome"/>
+      </choices>
+      <default>'classic'</default>
+      <summary>HUD appearance</summary>
+      <description>Use the original fingerprint HUD style or the Shell's on-screen display style.</description>
+    </key>
     <key name="blur-mode" type="s">
       <choices>
         <choice value="auto"/>

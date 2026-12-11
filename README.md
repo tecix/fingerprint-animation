@@ -20,7 +20,7 @@ the screen that follows the reader:
 
 ![The four states: waiting, reading, recognized, not recognized](screenshots/states.png)
 
-| Reader state | What you see |
+| Reader state | What you see in Classic (the default) |
 |---|---|
 | Waiting for a finger | Fingerprint in your accent colour with a soft ripple. *"Touch the fingerprint sensor"* |
 | Finger on the sensor | Ridges are traced in from the centre outward, then a shimmer sweeps while the reader decides. *"Reading fingerprint…"* |
@@ -83,9 +83,15 @@ boot, GNOME still needs your password to unlock the keyring.
 Open the extension's preferences (Extensions app, or
 `gnome-extensions prefs fingerprint-animation@tecix`):
 
-- **Blur**: blur what is behind the HUD. *Automatic* (default) does it while
-  [Blur my Shell](https://github.com/aunetx/blur-my-shell) is running, so the HUD
-  matches the rest of your blurred Shell; *Always* or *Never* override it.
+- **HUD appearance**: *Classic* (default) keeps the original look and motion.
+  *GNOME* uses the Shell theme's on-screen display colours in a compact circle.
+  The fingerprint icon pulses only while waiting for a touch, and stays still
+  if system animations are disabled. Reading and results use distinct static
+  icons. The icons retain the state descriptions as accessible names. You can
+  switch styles while the HUD is open.
+- **Blur** (*Classic* only): blur what is behind the HUD. *Automatic* (default)
+  does it while [Blur my Shell](https://github.com/aunetx/blur-my-shell) is running,
+  so the HUD matches the rest of your blurred Shell; *Always* or *Never* override it.
 - **Strength** and **Brightness** of the blur (defaults match Blur my Shell's).
 
 Blur my Shell can't blur other extensions' popups, so the HUD does its own blur with
@@ -139,8 +145,8 @@ there the HUD only appears once a finger actually touches the sensor.
 - **Lock screen.** It runs in the `unlock-dialog` session mode only to draw the
   animation while you unlock. It adds no controls there and shows nothing beyond the
   reader's state.
-- **No network, no files, no logging.** Its only settings are the blur options; the
-  accent colour comes from the Shell theme.
+- **No network, no files, no logging.** Its settings only change presentation;
+  the accent colour comes from the Shell theme.
 - **Blur.** The blurred background is a live copy of the screen behind the HUD,
   drawn inside the HUD only. It is turned off on the lock and login screens, so it can
   never show the desktop there.

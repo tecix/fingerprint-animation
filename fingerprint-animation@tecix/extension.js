@@ -35,6 +35,10 @@ const AMBER = [1, 0.72, 0.2, 1];
 
 const FADE_IN_MS = 180;
 const FADE_OUT_MS = 220;
+const SYMBOL_SIZE = 54;
+const SYMBOL_PULSE = 'fp-symbol-pulse';
+const SYMBOL_MIN_OPACITY = 38; // Approximately 15% of 255.
+const WAITING_PULSE_HALF_MS = 800;
 const SUCCESS_HOLD_S = 1.1;
 const FAILURE_HOLD_S = 1.1;
 // Login screen: wait this long after a touch before showing "Reading". A
@@ -64,6 +68,14 @@ const State = {
     SUCCESS: 'success',
     FAILURE: 'failure',
     RETRY: 'retry',
+};
+
+const SYMBOLIC_ICONS = {
+    [State.WAITING]: ['fingerprint-auth-symbolic', 'auth-fingerprint-symbolic', 'system-lock-screen-symbolic'],
+    [State.SCANNING]: ['content-loading-symbolic', 'fingerprint-auth-symbolic', 'auth-fingerprint-symbolic'],
+    [State.SUCCESS]: ['object-select-symbolic'],
+    [State.FAILURE]: ['dialog-error-symbolic'],
+    [State.RETRY]: ['view-refresh-symbolic'],
 };
 
 function retryMessage(result) {
@@ -339,6 +351,22 @@ class FingerprintHud extends Clutter.Actor {
         this._area.connectObject('repaint', area => this._repaint(area), this);
         this._box.add_child(this._area);
 
+        this._symbol = new St.Icon({
+            x_align: Clutter.ActorAlign.CENTER,
+            y_align: Clutter.ActorAlign.CENTER,
+            y_expand: true,
+            icon_size: SYMBOL_SIZE,
+            visible: false,
+        });
+        this._box.add_child(this._symbol);
+        this._box.connectObject(
+            'style-changed', () => this._updateSymbolColors(),
+            'notify::mapped', () => this._updateSymbolColors(), this);
+        this._stSettings = St.Settings.get();
+        this._stSettings.connectObject(
+            'notify::enable-animations', () => this._updateSymbolPulse(),
+            'notify::high-contrast', () => this._updateSymbolColors(), this);
+
         this._label = new St.Label({
             style_class: 'fp-hud-label',
             x_align: Clutter.ActorAlign.CENTER,
@@ -363,7 +391,12 @@ class FingerprintHud extends Clutter.Actor {
 
         this._blurFailed = false;
         this._settings = settings;
-        this._settings.connectObject('changed', () => this._updateBlur(), this);
+        this._settings.connectObject('changed', (_settings, key) => {
+            if (key === 'hud-appearance')
+                this._updateAppearance();
+            else
+                this._updateBlur();
+        }, this);
         Main.extensionManager.connectObject('extension-state-changed',
             (_m, ext) => {
                 if (ext.uuid === BLUR_MY_SHELL_UUID)
@@ -384,7 +417,7 @@ class FingerprintHud extends Clutter.Actor {
         this._readingId = 0;
 
         this.connect('destroy', () => this._onDestroy());
-        this._updateBlur();
+        this._updateAppearance();
     }
 
     vfunc_paint(paintContext) {
@@ -401,12 +434,90 @@ class FingerprintHud extends Clutter.Actor {
         this._area.queue_repaint();
     }
 
+    _updateAppearance() {
+        this._gnomeAppearance = this._settings.get_string('hud-appearance') === 'gnome';
+        this._box.set_style_class_name(this._gnomeAppearance ? 'fp-hud-gnome osd-window' : 'fp-hud');
+        this._area.visible = this._label.visible = !this._gnomeAppearance;
+        this._symbol.visible = this._gnomeAppearance;
+        if (this._gnomeAppearance) {
+            // Snap any in-flight Classic entrance or exit to its final state.
+            this._timeline.stop();
+            this._frame.remove_all_transitions();
+            this._frame.set_scale(1, 1);
+            this._frame.translation_x = 0;
+            this.visible = this._state !== State.HIDDEN;
+            this._frame.opacity = this.visible ? 255 : 0;
+            if (this.visible)
+                this._updateSymbol();
+        } else {
+            this._stopSymbolPulse();
+            if (this.visible) {
+                this._area.queue_repaint();
+                if (!this._static())
+                    this._timeline.start();
+            }
+        }
+        this._updateSymbolColors();
+        this._updateBlur();
+    }
+
+    _updateSymbolColors() {
+        let useColors = false;
+        if (this._gnomeAppearance && this._box.mapped && !this._stSettings.high_contrast) {
+            const bg = this._box.get_theme_node().get_background_color();
+            // Let high-contrast, light or translucent themes supply their own foreground.
+            useColors = bg.alpha === 255 && Math.max(bg.red, bg.green, bg.blue) <= 72;
+        }
+        if (useColors === this._box.has_style_class_name('fp-hud-symbol-colors'))
+            return;
+        if (useColors)
+            this._box.add_style_class_name('fp-hud-symbol-colors');
+        else
+            this._box.remove_style_class_name('fp-hud-symbol-colors');
+    }
+
+    _updateSymbol() {
+        this._symbol.accessible_name = this._label.text;
+        const names = SYMBOLIC_ICONS[this._state];
+        if (this._symbol.gicon?.get_names()[0] !== names[0])
+            this._symbol.gicon = Gio.ThemedIcon.new_from_names(names);
+        this._symbol.set_style_class_name(`fp-hud-symbol-${this._state}`);
+        this._updateSymbolPulse();
+    }
+
+    _updateSymbolPulse() {
+        if (!this._gnomeAppearance || this._state !== State.WAITING || !this.visible ||
+            this._static() || !this._stSettings.enable_animations) {
+            this._stopSymbolPulse();
+            return;
+        }
+        if (this._symbol.get_transition(SYMBOL_PULSE))
+            return;
+
+        const pulse = new Clutter.PropertyTransition({
+            property_name: 'opacity',
+            interval: new Clutter.Interval({value_type: this._symbol.find_property('opacity').value_type}),
+            duration: WAITING_PULSE_HALF_MS,
+            progress_mode: Clutter.AnimationMode.EASE_IN_OUT_SINE,
+            repeat_count: -1,
+            auto_reverse: true,
+        });
+        pulse.set_from(255);
+        pulse.set_to(SYMBOL_MIN_OPACITY);
+        this._symbol.add_transition(SYMBOL_PULSE, pulse);
+    }
+
+    _stopSymbolPulse() {
+        this._symbol.remove_transition(SYMBOL_PULSE);
+        this._symbol.opacity = 255;
+    }
+
     // --- background blur ------------------------------------------------
 
     _wantsBlur() {
         // Never on the lock or login screen: the backdrop is a copy of the
-        // desktop, which must stay hidden there.
-        if (this._blurFailed || Main.sessionMode.isLocked || Main.sessionMode.isGreeter)
+        // desktop, which must stay hidden there. The GNOME OSD owns its background.
+        if (this._gnomeAppearance || this._blurFailed || Main.sessionMode.isLocked || Main.sessionMode.isGreeter)
             return false;
         switch (this._settings.get_string('blur-mode')) {
         case 'on':
@@ -603,6 +714,10 @@ class FingerprintHud extends Clutter.Actor {
     _setState(state, message = null) {
         const ongoing = state === State.WAITING || state === State.SCANNING;
         if (!ongoing || state !== this._state) {
+            // GNOME hasn't drawn the Classic trace. Sample it so a switch
+            // to Classic during a result can still finish the trace.
+            if (this._gnomeAppearance && !ongoing && this._state === State.SCANNING)
+                this._params();
             // Results carry on from the fill the scan reached.
             if (ongoing || this._state === State.HIDDEN || this._state === State.WAITING)
                 this._fill = 0;
@@ -617,20 +732,29 @@ class FingerprintHud extends Clutter.Actor {
             [State.SCANNING]: _('Reading fingerprint…'),
         }[state] ?? '';
         this._show();
-        this._area.queue_repaint();
+        if (this._gnomeAppearance)
+            this._updateSymbol();
+        else
+            this._area.queue_repaint();
     }
 
     _show() {
         if (!this.visible) {
             this.visible = true;
-            this._frame.opacity = 0;
-            this._frame.set_scale(0.86, 0.86);
-            if (!this._static())
-                this._timeline.start();
-            this._syncCornerRadius();
+            if (!this._gnomeAppearance) {
+                this._frame.opacity = 0;
+                this._frame.set_scale(0.86, 0.86);
+                if (!this._static())
+                    this._timeline.start();
+                this._syncCornerRadius();
+            }
         }
         const parent = this.get_parent();
         parent?.set_child_above_sibling(this, null);
+        if (this._gnomeAppearance) {
+            this._frame.opacity = 255;
+            return;
+        }
         this._frame.remove_transition('opacity');
         const duration = this._static() ? 0 : FADE_IN_MS;
         // Opacity gets its own easing: EASE_OUT_BACK overshoots past 255,
@@ -654,6 +778,13 @@ class FingerprintHud extends Clutter.Actor {
         this._clearReadingTimeout();
         if (this._state === State.HIDDEN)
             return;
+        if (this._gnomeAppearance) {
+            this._state = State.HIDDEN;
+            this._stopSymbolPulse();
+            this._frame.opacity = 0;
+            this.visible = false;
+            return;
+        }
         this._frozen = this._params(); // keep the last look while fading out
         this._state = State.HIDDEN;
         if (immediately) {
@@ -811,6 +942,9 @@ class FingerprintHud extends Clutter.Actor {
         this._timeline.stop();
         this._timeline.disconnectObject(this);
         this._timeline = null;
+        this._box.disconnectObject(this);
+        this._stSettings.disconnectObject(this);
+        this._stopSymbolPulse();
         this._area.disconnectObject(this);
         this._themeContext.disconnectObject(this);
         this._themeContext = null;
