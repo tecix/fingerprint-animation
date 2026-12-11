@@ -1,3 +1,4 @@
 dist/
 __pycache__/
 fingerprint-animation@tecix/schemas/gschemas.compiled
+fingerprint-animation@tecix/locale/

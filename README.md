@@ -54,6 +54,7 @@ Log out and back in, then enable it in the Extensions app, or run
 ```sh
 git clone https://github.com/tecix/fingerprint-animation.git && cd fingerprint-animation
 glib-compile-schemas fingerprint-animation@tecix/schemas
+tools/compile-locales.sh         # optional: compile translations with GNU gettext (msgfmt)
 ln -sfn "$PWD/fingerprint-animation@tecix" ~/.local/share/gnome-shell/extensions/
 # log out and back in (Wayland), then:
 gnome-extensions enable fingerprint-animation@tecix
@@ -73,7 +74,9 @@ The script copies the extension to `/usr/share/gnome-shell/extensions/` (adding 
 `gdm` session mode to that copy only) and enables it in GDM's dconf settings. It
 supports Debian/Ubuntu (`/usr/share/gdm/dconf`) and distros with a `system-db:gdm`
 dconf profile (Fedora, Arch). It takes effect the next time the login screen starts.
-Re-run it after updating the extension.
+Re-run it after updating the extension. To translate the login-screen HUD, run
+`tools/compile-locales.sh` before installing so the script can copy the compiled
+catalogs. The HUD uses the greeter's locale.
 
 GDM only offers fingerprint login after you choose your user. At first login after
 boot, GNOME still needs your password to unlock the keyring.
@@ -91,6 +94,12 @@ Open the extension's preferences (Extensions app, or
 Blur my Shell can't blur other extensions' popups, so the HUD does its own blur with
 GNOME Shell's blur effect and rounded corners. The blur is never used on the lock or
 login screen.
+
+## Translations
+
+The HUD and preferences follow the GNOME session language. Release ZIPs include
+Russian; other languages fall back to English. The extension name and
+description in GNOME's extension list come from `metadata.json` and stay in English.
 
 ## Requirements
 
@@ -158,6 +167,24 @@ glib-compile-schemas fingerprint-animation@tecix/schemas   # once, for a source 
 gjs -m tools/preview.js out.png   # render the glyph states to a PNG (no Shell reload needed)
 gjs -m tools/icon.js assets       # regenerate the icon (PNG + SVG)
 tools/pack.sh                     # build dist/fingerprint-animation@tecix.shell-extension.zip
+```
+
+Building the ZIP needs GNU gettext (`msgfmt`) but not a prebuilt catalog in the
+source tree. To update translations, regenerate the template and merge it into
+the language catalog, then edit and check the `.po` file:
+
+```sh
+tools/update-pot.sh
+msgmerge --update --backup=none po/ru.po po/fingerprint-animation.pot
+msgfmt --check -o /dev/null po/ru.po
+```
+
+The catalog also covers GSettings summaries and descriptions for tools that bind
+the extension's gettext domain. With the catalogs and schema compiled, you can
+check the extension's domain on a system with the Russian locale installed:
+
+```sh
+LC_ALL=ru_RU.UTF-8 LANGUAGE= gjs -m tools/test-localization.js fingerprint-animation@tecix ru
 ```
 
 On Wayland, GNOME Shell only reloads extension code after logging out and back in.

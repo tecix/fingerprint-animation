@@ -15,6 +15,7 @@
     "unlock-dialog"
   ],
   "settings-schema": "org.gnome.shell.extensions.fingerprint-animation",
+  "gettext-domain": "fingerprint-animation@tecix",
   "version-name": "1.2.3",
   "url": "https://github.com/tecix/fingerprint-animation"
 }

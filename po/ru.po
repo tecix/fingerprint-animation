@@ -1,0 +1,109 @@
+# Russian translation for Fingerprint Animation.
+# This file is distributed under the same license as Fingerprint Animation.
+msgid ""
+msgstr ""
+"Project-Id-Version: Fingerprint Animation\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-12-11 13:38+0300\n"
+"PO-Revision-Date: 2026-12-11 08:12+0300\n"
+"Last-Translator: Fingerprint Animation contributors\n"
+"Language-Team: Russian\n"
+"Language: ru\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && "
+"n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n"
+
+#: fingerprint-animation@tecix/extension.js
+msgid "Swipe was too short"
+msgstr "Слишком короткое движение пальцем"
+
+#: fingerprint-animation@tecix/extension.js
+msgid "Center your finger on the sensor"
+msgstr "Приложите палец к центру датчика"
+
+#: fingerprint-animation@tecix/extension.js
+msgid "Lift your finger and try again"
+msgstr "Уберите палец и попробуйте снова"
+
+#: fingerprint-animation@tecix/extension.js
+msgid "Try again"
+msgstr "Попробуйте снова"
+
+#: fingerprint-animation@tecix/extension.js
+msgid "Fingerprint recognized"
+msgstr "Отпечаток распознан"
+
+#: fingerprint-animation@tecix/extension.js
+msgid "Not recognized"
+msgstr "Отпечаток не распознан"
+
+#: fingerprint-animation@tecix/extension.js
+msgid "Touch the fingerprint sensor"
+msgstr "Приложите палец к датчику"
+
+#: fingerprint-animation@tecix/extension.js
+msgid "Reading fingerprint…"
+msgstr "Считывание отпечатка…"
+
+#: fingerprint-animation@tecix/prefs.js
+msgid "Background blur"
+msgstr "Размытие фона"
+
+#: fingerprint-animation@tecix/prefs.js
+msgid ""
+"Blur what is behind the HUD, like Blur my Shell does for the rest of the "
+"Shell. Never used on the lock or login screen."
+msgstr ""
+"Размывает фон за индикатором, как Blur my Shell размывает другие элементы "
+"GNOME Shell. Не применяется на экране блокировки или входа."
+
+#: fingerprint-animation@tecix/prefs.js
+msgid "Blur"
+msgstr "Размытие"
+
+#: fingerprint-animation@tecix/prefs.js
+msgid "Automatic (when Blur my Shell is on)"
+msgstr "Автоматически (когда включено Blur my Shell)"
+
+#: fingerprint-animation@tecix/prefs.js
+msgid "Always"
+msgstr "Всегда"
+
+#: fingerprint-animation@tecix/prefs.js
+msgid "Never"
+msgstr "Никогда"
+
+#: fingerprint-animation@tecix/prefs.js
+msgid "Strength"
+msgstr "Интенсивность"
+
+#: fingerprint-animation@tecix/prefs.js
+msgid "Blur radius in pixels"
+msgstr "Радиус размытия в пикселях"
+
+#: fingerprint-animation@tecix/prefs.js
+msgid "Brightness"
+msgstr "Яркость"
+
+#: fingerprint-animation@tecix/schemas/org.gnome.shell.extensions.fingerprint-animation.gschema.xml
+msgid "Blur the background behind the HUD"
+msgstr "Размывать фон за индикатором"
+
+#: fingerprint-animation@tecix/schemas/org.gnome.shell.extensions.fingerprint-animation.gschema.xml
+msgid ""
+"\"auto\" blurs it while the Blur my Shell extension is running, \"on\" "
+"always does, \"off\" never does. Never applies on the lock or login screen."
+msgstr ""
+"В режиме «auto» фон размывается, когда включено расширение Blur my Shell, в "
+"режиме «on» — всегда, в режиме «off» — никогда. Размытие не применяется на "
+"экране блокировки или входа."
+
+#: fingerprint-animation@tecix/schemas/org.gnome.shell.extensions.fingerprint-animation.gschema.xml
+msgid "Blur strength in pixels"
+msgstr "Радиус размытия в пикселях"
+
+#: fingerprint-animation@tecix/schemas/org.gnome.shell.extensions.fingerprint-animation.gschema.xml
+msgid "Brightness of the blurred background"
+msgstr "Яркость размытого фона"

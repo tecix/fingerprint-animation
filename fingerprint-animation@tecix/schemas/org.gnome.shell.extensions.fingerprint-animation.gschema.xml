@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<schemalist>
+<schemalist gettext-domain="fingerprint-animation@tecix">
   <schema id="org.gnome.shell.extensions.fingerprint-animation"
           path="/org/gnome/shell/extensions/fingerprint-animation/">
     <key name="blur-mode" type="s">

@@ -73,6 +73,13 @@ done
 install -d -m755 "$DEST/schemas"
 install -m644 "$SRC/$SCHEMA" "$DEST/$SCHEMA"
 glib-compile-schemas "$DEST/schemas"
+# Copy any catalogs built with tools/compile-locales.sh.
+for mo in "$SRC"/locale/*/LC_MESSAGES/"$UUID.mo"; do
+    [ -f "$mo" ] || continue
+    file=${mo#"$SRC"/}
+    install -d -m755 "$DEST/${file%/*}"
+    install -m644 "$mo" "$DEST/$file"
+done
 # Let this system-wide copy run on the login screen too.
 sed -i 's/"unlock-dialog"/"unlock-dialog", "gdm"/' "$DEST/metadata.json"
 grep -q '"gdm"' "$DEST/metadata.json"

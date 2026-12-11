@@ -8,6 +8,7 @@ mkdir -p dist
 cp LICENSE "$UUID/LICENSE"
 trap 'rm -f "$UUID/LICENSE"' EXIT
 gnome-extensions pack "$UUID" \
+    --podir=../po \
     --extra-source=glyph.js \
     --extra-source=LICENSE \
     --out-dir=dist --force
